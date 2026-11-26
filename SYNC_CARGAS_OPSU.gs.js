@@ -338,7 +338,7 @@ function CARGAS_OPSU_sincronizarCargasCore_(mostrarUI) {
 
 
   const lock =
-    LockService.getUserLock();
+    LockService.getScriptLock();
 
 
   if (
@@ -488,10 +488,13 @@ function CARGAS_OPSU_sincronizarCargasCore_(mostrarUI) {
     }
 
 
+    const foliosEnOPSU = new Set();
+
     let cargas =
       CARGAS_OPSU_leerCargas_(
         false,
-        pendientes
+        pendientes,
+        foliosEnOPSU
       );
 
 
@@ -543,7 +546,8 @@ function CARGAS_OPSU_sincronizarCargasCore_(mostrarUI) {
       cargas =
         CARGAS_OPSU_leerCargas_(
           false,
-          pendientes
+          pendientes,
+          foliosEnOPSU
         );
 
     }
@@ -964,6 +968,8 @@ function CARGAS_OPSU_sincronizarCargasCore_(mostrarUI) {
       }
     );
 
+
+    CARGAS_OPSU_retirarFoliosSinOrigen_(tabla, h, foliosEnOPSU);
 
     CARGAS_OPSU_recalcularVentasFisicasTabla_(
       tabla,
@@ -1581,10 +1587,38 @@ function CARGAS_OPSU_getSpreadsheetReparto_() {
 }
 
 
+function CARGAS_OPSU_retirarFoliosSinOrigen_(tabla, headers, foliosEnOPSU) {
+  // Una fuente vacía no basta para retirar cargas.
+  if (!foliosEnOPSU.size) {
+    return;
+  }
+
+  const colFolio = CARGAS_OPSU_col_(headers, 'Folio');
+  const colEstatus = CARGAS_OPSU_col_(headers, 'Estatus_OPSU');
+  const colTipo = CARGAS_OPSU_col_(headers, 'Tipo_Operacion');
+
+  for (const fila of tabla.slice(1)) {
+    const folio = CARGAS_OPSU_txt_(fila[colFolio]);
+    if (
+      folio &&
+      CARGAS_OPSU_norm_(fila[colTipo]) === 'reparto' &&
+      CARGAS_OPSU_norm_(fila[colEstatus]) === 'abierto' &&
+      !foliosEnOPSU.has(folio)
+    ) {
+      // El folio sigue pendiente por si reaparece en OPSU.
+      fila[colEstatus] = 'Sin origen';
+      console.log('CARGAS OPSU: folio de Reparto sin origen: ' + folio);
+    }
+  }
+}
+
+
 function CARGAS_OPSU_leerCargas_(
   soloActualesAbiertas,
-  foliosPendientes
+  foliosPendientes,
+  foliosEnOPSU = new Set()
 ) {
+  foliosEnOPSU.clear();
 
   const id =
     PropertiesService
@@ -1792,6 +1826,8 @@ function CARGAS_OPSU_leerCargas_(
       continue;
     }
 
+
+    foliosEnOPSU.add(folio);
 
     const estado =
       CARGAS_OPSU_txt_(
