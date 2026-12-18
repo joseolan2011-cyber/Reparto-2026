@@ -20,8 +20,12 @@ function CDV2_generarPreliminares() {
 }
 
 function CDV2_ejecutar_(escribir) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  const lock = escribir ? LockService.getScriptLock() : null;
+  if (lock && !lock.tryLock(1000)) {
+    const resultado = {modo:'ESCRITURA', estado:'OCUPADO', creados:0, motivo:'Otro proceso tiene el bloqueo. Reintentar en una ejecución posterior.'};
+    console.log(JSON.stringify(resultado));
+    return resultado;
+  }
   try {
     const c = CDV2_CONFIG;
     const reparto = SpreadsheetApp.openById(c.reparto);
@@ -49,7 +53,7 @@ function CDV2_ejecutar_(escribir) {
     console.log(JSON.stringify(resultado));
     return resultado;
   } finally {
-    lock.releaseLock();
+    if (lock) lock.releaseLock();
   }
 }
 
