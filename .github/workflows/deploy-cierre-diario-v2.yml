@@ -1,0 +1,64 @@
+name: Deploy isolated Cierre Diario V2
+on:
+  push:
+    branches: [cierre-diario-v2]
+    paths:
+      - CIERRE_DIARIO_V2.gs
+      - .github/workflows/deploy-cierre-diario-v2.yml
+concurrency:
+  group: reparto-2026-appscript-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Test generator
+        run: |
+          cp CIERRE_DIARIO_V2.gs /tmp/cdv2.js
+          node --check /tmp/cdv2.js
+          cat >> /tmp/cdv2.js <<'JS'
+          const assert = require('node:assert/strict');
+          const vendors={idx:{COD:0,id_vendedor:1,Ruta:2,activo:3},rows:[[502,'test@example.com',1,'SI'],[999,'inactive@example.com',2,'No']]};
+          const dest={idx:{id_cierre:0,Fecha:1,id_vendedor:2},rows:[]};
+          const loads={idx:{Folio:0,Fecha_Operacion:1,COD:2,Estatus_OPSU:3},rows:[['a',46374,502,'Abierto'],['b',46374,502,'Cerrado'],['c',46373,502,'Cerrado'],['d',46374,999,'Abierto']]};
+          const plan=CDV2_plan_('2026-12-18',vendors,dest,[loads],'America/Merida','America/Merida');
+          assert.equal(plan.filas.length,1);
+          assert.equal(plan.filas[0].Estatus,'PENDIENTE');
+          assert.equal(plan.filas[0].Ruta,1);
+          dest.rows.push([plan.filas[0].id_cierre,'2026-12-18','test@example.com']);
+          assert.equal(CDV2_plan_('2026-12-18',vendors,dest,[loads],'America/Merida','America/Merida').filas.length,0);
+          console.log('Date, duplicate, inactive and existing-row tests passed');
+          JS
+          node /tmp/cdv2.js
+      - name: Install clasp
+        run: npm install -g @google/clasp
+      - name: Pull existing project and overlay only V2
+        env:
+          CLASP_CREDENTIALS: ${{ secrets.CLASP_CREDENTIALS }}
+          APPS_SCRIPT_ID: ${{ secrets.APPS_SCRIPT_ID }}
+        run: |
+          set -eu
+          test -n "$CLASP_CREDENTIALS"
+          test -n "$APPS_SCRIPT_ID"
+          umask 077
+          printf '%s' "$CLASP_CREDENTIALS" > "$HOME/.clasprc.json"
+          mkdir -p /tmp/cdv2-remote
+          cd /tmp/cdv2-remote
+          printf '{"scriptId":"%s","rootDir":"."}\n' "$APPS_SCRIPT_ID" > .clasp.json
+          clasp pull
+          test -f appsscript.json
+          find . -type f ! -name 'CIERRE_DIARIO_V2.js' ! -name 'CIERRE_DIARIO_V2.gs' -print0 | sort -z | xargs -0 sha256sum > /tmp/cdv2-before.sha
+          rm -f CIERRE_DIARIO_V2.js CIERRE_DIARIO_V2.gs
+          cp "$GITHUB_WORKSPACE/CIERRE_DIARIO_V2.gs" CIERRE_DIARIO_V2.js
+          sha256sum -c /tmp/cdv2-before.sha >/dev/null
+          clasp push --force
+          mkdir -p /tmp/cdv2-verify
+          cp .clasp.json /tmp/cdv2-verify/.clasp.json
+          cd /tmp/cdv2-verify
+          clasp pull
+          if test -f CIERRE_DIARIO_V2.js; then cmp CIERRE_DIARIO_V2.js "$GITHUB_WORKSPACE/CIERRE_DIARIO_V2.gs"; else cmp CIERRE_DIARIO_V2.gs "$GITHUB_WORKSPACE/CIERRE_DIARIO_V2.gs"; fi
+          echo "V2 installed and verified; no trigger created."
