@@ -1,6 +1,6 @@
 /**
  * CIERRE DIARIO V2 — generación de filas preliminares.
- * Sin disparadores automáticos, sin cierre definitivo y sin escrituras en PARAMETROS.
+ * Disparador opcional de cinco minutos; sin cierre definitivo ni escrituras en PARAMETROS.
  * La fecha de operación y el vendedor identifican una sola fila.
  */
 const CDV2_CONFIG = Object.freeze({
@@ -126,4 +126,24 @@ function CDV2_plan_(hoy, vendedores, destino, fuentes, tzReparto, tzOpsu) {
     existentes.set(k,id);ids.add(id);
   });
   return {filas,omitidos};
+}
+
+/** Ejecutar una vez desde el editor con la cuenta propietaria de la automatización. */
+function CDV2_instalarTrigger() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const handler = 'CDV2_generarPreliminares';
+    const anteriores = ScriptApp.getProjectTriggers().filter(t =>
+      t.getHandlerFunction() === handler &&
+      t.getEventType() === ScriptApp.EventType.CLOCK);
+    // Crear primero: si falla, no perder el disparador anterior.
+    const nuevo = ScriptApp.newTrigger(handler).timeBased().everyMinutes(5).create();
+    anteriores.forEach(t => ScriptApp.deleteTrigger(t));
+    const resultado = {estado:'INSTALADO', minutos:5, id:nuevo.getUniqueId(), reemplazados:anteriores.length};
+    console.log(JSON.stringify(resultado));
+    return resultado;
+  } finally {
+    lock.releaseLock();
+  }
 }
